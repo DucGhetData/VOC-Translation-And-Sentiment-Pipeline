@@ -2,12 +2,16 @@ environment: dev
 
 source:
   name: amazon_reviews
-  files:
-    - amazon_reviews_multilingual_US_v1_00.tsv
+  datasets:
+    - multilingual_us
     # Uncomment to add supplemental datasets:
-    # - amazon_reviews_multilingual_DE_v1_00.tsv
-    # - amazon_reviews_multilingual_FR_v1_00.tsv
-    # - amazon_reviews_multilingual_JP_v1_00.tsv
+    # - multilingual_de
+    # - multilingual_fr
+    # - multilingual_jp
+  partition_template: "year={year}/month={month:02d}/day={day:02d}"
+  allowed_extensions:
+    - .tsv
+    - .csv
 
 storage:
   bucket: voc-analytics-dev
@@ -71,7 +75,10 @@ quality:
     duplicate_review_id_max_rate: 0.0
 
 airflow:
-  dag_schedule: "@daily"
+  dag_schedule: "0 7 * * *"
+  timezone: "Asia/Ho_Chi_Minh"
   default_retries: 3
   retry_delay_minutes: 5
+  check_source_retries: 4            # 1 initial check + 4 retries = 5 total attempts
+  check_source_retry_delay_minutes: 15
   execution_timeout_minutes: 120
