@@ -20,6 +20,7 @@ if SRC_DIR not in sys.path:
 
 from ingestion.check_source import check_raw_source  # noqa: E402
 from transformation.bronze.etl_bronze import run_bronze_etl  # noqa: E402
+from transformation.silver.etl_silver import run_silver_etl  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,13 @@ def _load_to_bronze_task(ds: str, **context: Any) -> dict[str, Any]:
     return run_bronze_etl(run_date=ds, raw_files=raw_files)
 
 
+def _etl_silver_task(ds: str, **context: Any) -> dict[str, Any]:
+    """Clean, enrich, and partition Bronze Parquet into Silver Parquet on S3."""
+    bronze_result = context["ti"].xcom_pull(task_ids="load_to_bronze")
+    bronze_keys = bronze_result.get("output_keys") if isinstance(bronze_result, dict) else None
+    return run_silver_etl(run_date=ds, bronze_keys=bronze_keys)
+
+
 # def _placeholder_task(task_name: str) -> None:
 #     """Placeholder — replace with real implementation in each phase."""
 #     logger.info("[%s] Placeholder — not yet implemented", task_name)
@@ -96,11 +104,10 @@ with DAG(
         task_id="load_to_bronze",
         python_callable=_load_to_bronze_task,
     )
-    # etl_silver = PythonOperator(
-    #     task_id="etl_silver",
-    #     python_callable=_placeholder_task,
-    #     op_kwargs={"task_name": "etl_silver"},
-    # )
+    etl_silver = PythonOperator(
+        task_id="etl_silver",
+        python_callable=_etl_silver_task,
+    )
     #
     # # ── Phase 5: Quality ─────────────────────────────────────────────────────
     # data_quality = PythonOperator(
@@ -158,7 +165,7 @@ with DAG(
         start
         >> check_source
         >> load_to_bronze
-        # >> etl_silver
+        >> etl_silver
         # >> data_quality
         # >> load_nlp_tracking
         # >> language_detection
