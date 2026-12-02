@@ -19,6 +19,7 @@ if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
 from ingestion.check_source import check_raw_source  # noqa: E402
+from quality.silver_checks import run_silver_quality_checks  # noqa: E402
 from transformation.bronze.etl_bronze import run_bronze_etl  # noqa: E402
 from transformation.silver.etl_silver import run_silver_etl  # noqa: E402
 
@@ -65,11 +66,17 @@ def _load_to_bronze_task(ds: str, **context: Any) -> dict[str, Any]:
     return run_bronze_etl(run_date=ds, raw_files=raw_files)
 
 
-def _etl_silver_task(ds: str, **context: Any) -> dict[str, Any]:
+def _load_to_silver_task(ds: str, **context: Any) -> dict[str, Any]:
     """Clean, enrich, and partition Bronze Parquet into Silver Parquet on S3."""
     bronze_result = context["ti"].xcom_pull(task_ids="load_to_bronze")
     bronze_keys = bronze_result.get("output_keys") if isinstance(bronze_result, dict) else None
     return run_silver_etl(run_date=ds, bronze_keys=bronze_keys)
+
+
+def _data_quality_task(ds: str, **context: Any) -> dict[str, Any]:
+    """Validate Silver Parquet outputs and persist quality report to S3."""
+    silver_result = context["ti"].xcom_pull(task_ids="load_to_silver")
+    return run_silver_quality_checks(run_date=ds, silver_result=silver_result)
 
 
 # def _placeholder_task(task_name: str) -> None:
@@ -104,17 +111,17 @@ with DAG(
         task_id="load_to_bronze",
         python_callable=_load_to_bronze_task,
     )
-    etl_silver = PythonOperator(
-        task_id="etl_silver",
-        python_callable=_etl_silver_task,
+    load_to_silver = PythonOperator(
+        task_id="load_to_silver",
+        python_callable=_load_to_silver_task,
     )
     #
-    # # ── Phase 5: Quality ─────────────────────────────────────────────────────
-    # data_quality = PythonOperator(
-    #     task_id="data_quality",
-    #     python_callable=_placeholder_task,
-    #     op_kwargs={"task_name": "data_quality"},
-    # )
+    # ── Phase 5: Quality ─────────────────────────────────────────────────────
+    data_quality = PythonOperator(
+        task_id="data_quality",
+        python_callable=_data_quality_task,
+        retries=0,
+    )
     #
     # # ── Phase 6: NLP ──────────────────────────────────────────────────────────
     # load_nlp_tracking = PythonOperator(
@@ -165,8 +172,8 @@ with DAG(
         start
         >> check_source
         >> load_to_bronze
-        >> etl_silver
-        # >> data_quality
+        >> load_to_silver
+        >> data_quality
         # >> load_nlp_tracking
         # >> language_detection
         # >> translation
